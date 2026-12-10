@@ -5051,13 +5051,51 @@ def processing_reports_excel():
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+def draw_stancoff_report_letterhead(canvas, doc):
+    """Draw the shared SVG artwork as native PDF vector paths."""
+    import xml.etree.ElementTree as ET
+    artwork = ET.parse(os.path.join(os.path.dirname(__file__), "static", "stancoff-letterhead-logo.svg")).getroot()
+    width, height = doc.pagesize
+    def logo(x, y, w, faded=False):
+        scale = w / 510.0
+        canvas.saveState()
+        canvas.translate(x, y + 390 * scale)
+        canvas.scale(scale, -scale)
+        canvas.translate(-125, -112)
+        for element in artwork:
+            color = colors.HexColor(element.attrib["fill"])
+            if faded:
+                color = colors.Color(*(0.90 + 0.10 * v for v in (color.red, color.green, color.blue)))
+            canvas.setFillColor(color)
+            p = canvas.beginPath()
+            for contour in element.attrib["d"].split("Z"):
+                if not contour.strip():
+                    continue
+                points = [tuple(map(float, pair.split(","))) for pair in contour.strip().lstrip("M").split()]
+                p.moveTo(*points[0])
+                for point in points[1:]:
+                    p.lineTo(*point)
+                p.close()
+            canvas.drawPath(p, stroke=0, fill=1, fillMode=0)
+        canvas.restoreState()
+    logo(width - 120, height - 83, 94)
+    logo((width - 220) / 2, (height - 168) / 2, 220, True)
+    canvas.saveState()
+    canvas.setFillColor(colors.HexColor("#15803d"))
+    canvas.setFont("Helvetica-Bold", 8)
+    canvas.drawString(22, 29, "Plot 26A Upper Kololo Terrace, P.O.Box 122452 Kampala Uganda")
+    canvas.drawString(22, 18, "Tel: +256 701 872751  |  www.stancofflimited.com")
+    canvas.drawRightString(width - 22, 18, f"Page {doc.page}")
+    canvas.restoreState()
+
+
 @app.route("/reports/processing/pdf")
 @permission_required("reports")
 def processing_reports_pdf():
     filters = _processed_report_filters()
     rows, summary = build_processed_coffee_report(filters)
     output = io.BytesIO()
-    doc = SimpleDocTemplate(output, pagesize=landscape(A4), rightMargin=22, leftMargin=22, topMargin=24, bottomMargin=24)
+    doc = SimpleDocTemplate(output, pagesize=landscape(A4), rightMargin=22, leftMargin=22, topMargin=92, bottomMargin=42)
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle("ReportTitle", parent=styles["Title"], fontSize=16, leading=19, alignment=TA_CENTER, textColor=colors.HexColor("#173F35"))
     small = ParagraphStyle("Small", parent=styles["BodyText"], fontSize=7, leading=9)
@@ -5113,7 +5151,7 @@ def processing_reports_pdf():
     story.append(table)
     story.append(Spacer(1, 8))
     story.append(Paragraph(f"Generated on {datetime.utcnow().strftime('%d %b %Y %H:%M')} UTC", small))
-    doc.build(story)
+    doc.build(story, onFirstPage=draw_stancoff_report_letterhead, onLaterPages=draw_stancoff_report_letterhead)
     output.seek(0)
     filename = f"Stancoff_Processed_Coffee_Report_{datetime.utcnow().date().isoformat()}.pdf"
     return send_file(output, as_attachment=True, download_name=filename, mimetype="application/pdf")
